@@ -1,3 +1,9 @@
+// schema.prisma
+
+// ---------------
+// Generator & datasource
+// ---------------
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -7,49 +13,112 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// =======================
-// LOGIN-BRUGER
-// =======================
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  password  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+// ---------------
+// Enums
+// ---------------
 
-  profile   Profile?
-}
-
-// =======================
-// OFFENTLIG PROFIL
-// =======================
-model Profile {
-  id        String   @id @default(cuid())
-
-  userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  name      String
-  age       Int      @default(0)
-  bio       String?
-  images    String[] @default([])
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-// =======================
-// ADMIN-ROLLER
-// =======================
-
-enum AdminRole {
+enum Role {
+  USER
   ADMIN
-  MASTER
 }
 
-model Admin {
-  id        String    @id @default(cuid())
-  email     String    @unique
-  role      AdminRole @default(ADMIN)
-  createdAt DateTime  @default(now())
+// 👇 NY: seksuel orientering
+enum SexualOrientation {
+  HETERO    // Heteroseksuel
+  BI        // Bisexuel
+  LESBIAN   // Lesbisk
+}
+
+// ---------------
+// Brugere & sessions (til admin-login + profiler)
+// ---------------
+
+model User {
+  id       String  @id @default(cuid())
+  email    String  @unique
+  password String // hashed password (bcrypt)
+  name     String?
+  role     Role    @default(USER)
+
+  profile  Profile?
+
+  sessions Session[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id     String @id @default(cuid())
+  token  String @unique
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([userId])
+}
+
+// ---------------
+// Profiler, interesser, billeder
+// ---------------
+
+model Profile {
+  id   String  @id @default(cuid())
+  name String
+  age  Int
+  bio  String?
+  city String?
+
+  isActive Boolean @default(true)
+
+  // NYE FELTER: seksuel orientering
+  sexualOrientation SexualOrientation?
+  showOrientation   Boolean           @default(true)
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  images    Image[]
+  interests ProfileInterest[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Interest {
+  id   String @id @default(cuid())
+  name String @unique
+
+  profiles ProfileInterest[]
+
+  createdAt DateTime @default(now())
+}
+
+model ProfileInterest {
+  profileId  String
+  interestId String
+
+  profile  Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  interest Interest @relation(fields: [interestId], references: [id], onDelete: Cascade)
+
+  @@id([profileId, interestId])
+  @@index([profileId])
+  @@index([interestId])
+}
+
+model Image {
+  id  String @id @default(cuid())
+  url String
+
+  // Valgfri kobling til en profil
+  profileId String?
+  profile   Profile? @relation(fields: [profileId], references: [id])
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([profileId])
 }

@@ -1,66 +1,74 @@
-// app/api/profiles/route.ts
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+// app/api/admin/profiles/route.ts
+import { NextResponse } from "next/server"
+import prisma from "@/lib/prisma"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
 
-function toStringArray(val: any): string[] {
-  if (!Array.isArray(val)) return [];
-  return val.filter((x) => typeof x === "string" && x.trim().length > 0);
+function calculateCompleteness(profile: {
+  name: string
+  age: number
+  bio: string | null
+  city: string | null
+  sexualOrientation: string | null
+  images: { id: string }[]
+  interests: { interestId: string }[]
+}) {
+  const checks = [
+    !!profile.name,
+    !!profile.age,
+    !!profile.bio,
+    !!profile.city,
+    !!profile.sexualOrientation,
+    profile.images.length > 0,
+    profile.interests.length > 0,
+  ]
+
+  return Math.round(
+    (checks.filter(Boolean).length / checks.length) * 100
+  )
 }
 
-// GET: list profiles (til admin/list og /p)
+async function requireAdmin() {
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.id) return null
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  })
+
+  if (user?.role !== "ADMIN") return null
+  return session
+}
+
 export async function GET() {
-  try {
-    const profiles = await prisma.profile.findMany({
-      orderBy: { createdAt: "desc" },
-    });
-    return NextResponse.json({ ok: true, profiles });
-  } catch (err) {
-    console.error("GET /api/profiles error:", err);
-    return NextResponse.json(
-      { ok: false, error: "INTERNAL", message: "Kunne ikke hente profiler" },
-      { status: 500 }
-    );
+  const session = await requireAdmin()
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-}
 
-// POST: create profile
-export async function POST(req: Request) {
-  try {
-    const body = await req.json();
+  const profiles = await prisma.profile.findMany({
+    where: {
+      OR: [
+        { isActive: false },
+      ],
+    },
+    include: {
+      images: { select: { id: true } },
+      interests: { select: { interestId: true } },
+    },
+    orderBy: {
+      updatedAt: "desc",
+    },
+  })
 
-    const name = (body?.name ?? "").toString().trim();
-    const ageNum = Number(body?.age);
-    const bio =
-      typeof body?.bio === "string" && body.bio.trim().length > 0
-        ? body.bio.trim()
-        : undefined;
+  const result = profiles.map((p) => ({
+    id: p.id,
+    name: p.name,
+    age: p.age,
+    isActive: p.isActive,
+    completeness: calculateCompleteness(p),
+  }))
 
-    // vigtigst: images SKAL være en string[]
-    const images: string[] = toStringArray(body?.images);
-
-    if (!name || !Number.isFinite(ageNum)) {
-      return NextResponse.json(
-        { ok: false, error: "VALIDATION", message: "Ugyldige felter" },
-        { status: 400 }
-      );
-    }
-
-    const profile = await prisma.profile.create({
-      data: {
-        name,
-        age: ageNum,
-        bio,
-        images, // gemmer tom liste hvis intet blev sendt
-        // userId: "...", // hvis du knytter profiler til en bruger, sæt det her
-      },
-    });
-
-    return NextResponse.json({ ok: true, profile }, { status: 201 });
-  } catch (err) {
-    console.error("POST /api/profiles error:", err);
-    return NextResponse.json(
-      { ok: false, error: "INTERNAL", message: "Kunne ikke oprette profil" },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json({ profiles: result })
 }

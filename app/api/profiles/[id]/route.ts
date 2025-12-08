@@ -1,31 +1,91 @@
-import { NextResponse } from "next/server";
-import { z } from "zod";
-import { prisma } from "@/lib/prisma";
+// app/api/profiles/[id]/route.ts
+import { NextResponse } from "next/server"
+import prisma from "@/lib/prisma"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
 
-export const runtime = "nodejs";
+function calculateCompleteness(profile: {
+  name: string
+  age: number
+  bio: string | null
+  city: string | null
+  sexualOrientation: string | null
+  images: { id: string }[]
+  interests: { interestId: string }[]
+}) {
+  const checks = [
+    !!profile.name,
+    !!profile.age,
+    !!profile.bio,
+    !!profile.city,
+    !!profile.sexualOrientation,
+    profile.images.length > 0,
+    profile.interests.length > 0,
+  ]
 
-const idSchema = z.string().min(1);
+  return Math.round(
+    (checks.filter(Boolean).length / checks.length) * 100
+  )
+}
 
-// GET /api/profiles/[id] – hent én profil
-export async function GET(_req: Request, ctx: { params: { id: string } }) {
-  try {
-    const id = idSchema.parse(ctx.params.id);
-
-    const profile = await prisma.profile.findUnique({
-      where: { id },
-      select: { id: true, name: true, age: true, bio: true, userId: true, createdAt: true },
-    });
-
-    if (!profile) {
-      return NextResponse.json({ ok: false, error: "NOT_FOUND", message: "Profil ikke fundet" }, { status: 404 });
-    }
-
-    return NextResponse.json({ ok: true, profile });
-  } catch (err: any) {
-    if (err?.name === "ZodError") {
-      return NextResponse.json({ ok: false, error: "VALIDATION", issues: err.issues }, { status: 400 });
-    }
-    console.error("PROFILE_GET_ERROR", err);
-    return NextResponse.json({ ok: false, error: "INTERNAL", message: "Kunne ikke hente profil" }, { status: 500 });
+export async function PATCH(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  const session = await getServerSession(authOptions)
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
+
+  const user = await prisma.user.findUnique({
+    where: { id: session.user.id },
+    select: { role: true },
+  })
+
+  // Hent fuld profil
+  const profile = await prisma.profile.findUnique({
+    where: { id: params.id },
+    include: {
+      images: { select: { id: true } },
+      interests: { select: { interestId: true } },
+    },
+  })
+
+  if (!profile) {
+    return NextResponse.json({ error: "Profile not found" }, { status: 404 })
+  }
+
+  const completeness = calculateCompleteness(profile)
+
+  // Admin må manuelt styre isActive
+  if (user?.role === "ADMIN") {
+    const body = await req.json()
+    const isActive =
+      typeof body.isActive === "boolean"
+        ? body.isActive
+        : profile.isActive
+
+    await prisma.profile.update({
+      where: { id: profile.id },
+      data: { isActive },
+    })
+
+    return NextResponse.json({ ok: true, isActive })
+  }
+
+  // Almindelig bruger: automatisk gate
+  const shouldBeActive = completeness >= 60
+
+  if (profile.isActive !== shouldBeActive) {
+    await prisma.profile.update({
+      where: { id: profile.id },
+      data: { isActive: shouldBeActive },
+    })
+  }
+
+  return NextResponse.json({
+    ok: true,
+    isActive: shouldBeActive,
+    completeness,
+  })
 }

@@ -1,68 +1,81 @@
 // lib/auth.ts
-import { kv } from "@/lib/kv";
-import bcrypt from "bcryptjs";
+import type { NextAuthOptions } from "next-auth"
+import NextAuth from "next-auth"
+import CredentialsProvider from "next-auth/providers/credentials"
+import bcrypt from "bcryptjs"
+import prisma from "@/lib/prisma"
 
-/**
- * Brugerdata gemmes i Upstash KV under nøglen "users"
- * Format:
- * [
- *   { email: string, passwordHash: string, gender: "female" | "male", name: string }
- * ]
- */
+// Hvis du vil bruge denne direkte i route handler (valgfrit):
+export const { handlers, auth } = NextAuth
 
-type User = {
-  email: string;
-  passwordHash: string;
-  gender: "female" | "male";
-  name: string;
-};
+// NextAuth konfiguration
+export const authOptions: NextAuthOptions = {
+  secret: process.env.NEXTAUTH_SECRET,
 
-const USERS_KEY = "users";
+  providers: [
+    CredentialsProvider({
+      name: "Email og kodeord",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Adgangskode", type: "password" },
+      },
+      async authorize(credentials) {
+        if (!credentials?.email || !credentials?.password) {
+          return null
+        }
 
-/** Hent alle brugere */
-export async function readUsers(): Promise<User[]> {
-  const data = await kv.get<string>(USERS_KEY);
-  if (!data) return [];
-  try {
-    return JSON.parse(data) as User[];
-  } catch {
-    return [];
-  }
-}
+        const user = await prisma.user.findUnique({
+          where: { email: credentials.email },
+        })
 
-/** Gem hele listen af brugere */
-export async function saveUsers(list: User[]) {
-  await kv.set(USERS_KEY, JSON.stringify(list));
-}
+        if (!user || !user.password) {
+          return null
+        }
 
-/** Find bruger ud fra email */
-export async function getUserByEmail(email: string): Promise<User | null> {
-  const users = await readUsers();
-  return users.find((u) => u.email === email) || null;
-}
+        const isValid = await bcrypt.compare(
+          credentials.password,
+          user.password
+        )
 
-/** Opret en ny kvinde-bruger (kun kvinder kan oprette profiler) */
-export async function createUser(
-  email: string,
-  password: string,
-  name: string
-): Promise<User> {
-  const users = await readUsers();
-  const existing = users.find((u) => u.email === email);
-  if (existing) throw new Error("Bruger findes allerede");
+        if (!isValid) {
+          return null
+        }
 
-  const passwordHash = await bcrypt.hash(password, 10);
-  const newUser: User = { email, passwordHash, gender: "female", name };
-  users.push(newUser);
-  await saveUsers(users);
-  return newUser;
-}
+        // Det objekt der returneres her bliver lagt ind i JWT token
+        return {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role, // USER / ADMIN fra din schema.prisma
+        }
+      },
+    }),
+  ],
 
-/** Valider login (returnerer bruger hvis korrekt) */
-export async function verifyUser(email: string, password: string): Promise<User | null> {
-  const user = await getUserByEmail(email);
-  if (!user) return null;
+  session: {
+    strategy: "jwt",
+  },
 
-  const ok = await bcrypt.compare(password, user.passwordHash);
-  return ok ? user : null;
+  pages: {
+    signIn: "/admin/login", // din admin-login-side
+  },
+
+  callbacks: {
+    async jwt({ token, user }) {
+      // Første gang (login) ligger user her – bagefter kun token
+      if (user) {
+        token.role = (user as any).role
+      }
+      return token
+    },
+
+    async session({ session, token }) {
+      if (session.user) {
+        // id ligger i token.sub
+        ;(session.user as any).id = token.sub
+        ;(session.user as any).role = token.role
+      }
+      return session
+    },
+  },
 }

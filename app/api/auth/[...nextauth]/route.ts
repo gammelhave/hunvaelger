@@ -1,46 +1,76 @@
-import NextAuth, { NextAuthOptions } from "next-auth";
+// app/api/auth/[...nextauth]/route.ts
+import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
+import db from "@/app/lib/db";
 
-// Vi eksporterer authOptions, så getServerSession(...) kan bruge dem
-export const authOptions: NextAuthOptions = {
+const authHandler = NextAuth({
+  session: {
+    strategy: "jwt",
+  },
   providers: [
     Credentials({
-      name: "Credentials",
+      name: "Email og kodeord",
       credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Adgangskode", type: "password" },
+        email: { label: "Email", type: "text" },
+        password: { label: "Kodeord", type: "password" },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) return null;
+        if (!credentials?.email || !credentials?.password) {
+          return null;
+        }
 
-        const user = await prisma.user.findUnique({
-          where: { email: credentials.email.toLowerCase() },
+        const user = await db.user.findUnique({
+          where: { email: credentials.email },
         });
 
-        if (!user) return null;
+        if (!user) {
+          return null;
+        }
 
-        // VIGTIGT: sammenlign med user.password (som vi hasher i signup)
-        const valid = await bcrypt.compare(credentials.password, user.password);
+        const isValid = await bcrypt.compare(
+          credentials.password,
+          user.password
+        );
 
-        if (!valid) return null;
+        if (!isValid) {
+          return null;
+        }
 
+        // 👇 Nu tillader vi både USER og ADMIN at logge ind.
+        // Admin-adgang styres andre steder (f.eks. i admin-layout).
         return {
           id: user.id,
           email: user.email,
+          name: user.name ?? user.email,
+          role: user.role,
         };
       },
     }),
   ],
-  session: {
-    strategy: "jwt",
+  callbacks: {
+    async jwt({ token, user }) {
+      if (user) {
+        // Gem role på JWT-token
+        token.role = (user as any).role;
+      }
+      return token;
+    },
+    async session({ session, token }) {
+      if (token?.sub) {
+        // Gem userId på session
+        (session as any).userId = token.sub;
+      }
+      if (token?.role) {
+        (session.user as any).role = token.role;
+      }
+      return session;
+    },
   },
   pages: {
-    signIn: "/login", // bruger-login siden
+    // Hvis du har en separat login-side til almindelige brugere, kan du sætte den her:
+    // signIn: "/login",
   },
-};
+});
 
-const handler = NextAuth(authOptions);
-
-export { handler as GET, handler as POST };
+export { authHandler as GET, authHandler as POST };

@@ -1,17 +1,23 @@
 // lib/prisma.ts
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient } from "@prisma/client"
 
-// Undgå at skabe nye klienter ved hot-reload i dev
 const globalForPrisma = globalThis as unknown as {
-  prisma?: PrismaClient
+  prisma: PrismaClient | undefined
 }
 
-export const prisma =
+// Brug én fælles PrismaClient i dev, ny i production
+export const prisma: PrismaClient =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: ['warn', 'error'], // tilpas evt. til ['query','info','warn','error']
+    log:
+      process.env.NODE_ENV === "development"
+        ? ["query", "error", "warn"]
+        : ["error"],
   })
 
-if (process.env.NODE_ENV !== 'production') {
+if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma
 }
+
+// 👇 VIGTIGT: default export, så `import prisma from "@/lib/prisma"` virker
+export default prisma

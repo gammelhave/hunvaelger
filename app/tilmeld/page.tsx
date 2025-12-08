@@ -1,180 +1,284 @@
-"use client";
+"use client"
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { FormEvent, useState } from "react"
+import { useRouter } from "next/navigation"
+import { signIn } from "next-auth/react"
 
-type Msg = { type: "ok" | "error"; text: string };
+type SexualOrientation = "HETERO" | "BI" | "LESBIAN"
 
 export default function SignupPage() {
-  const router = useRouter();
+  const router = useRouter()
 
-  // form state
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [name, setName] = useState("");
-  const [age, setAge] = useState<string>("");
-  const [bio, setBio] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<Msg | null>(null);
+  const [name, setName] = useState("")
+  const [age, setAge] = useState("")
+  const [bio, setBio] = useState("")
+  const [sexualOrientation, setSexualOrientation] =
+    useState<SexualOrientation>("HETERO")
+  const [showOrientation, setShowOrientation] = useState(true)
 
-  function validate(): string | null {
-    if (!email.trim()) return "Email er påkrævet.";
-    if (!password) return "Adgangskode er påkrævet.";
-    if (password.length < 8) return "Adgangskoden skal være mindst 8 tegn.";
-    if (password !== confirm) return "Adgangskoderne matcher ikke.";
-    if (age && Number.isNaN(Number(age))) return "Alder skal være et tal.";
-    return null;
-  }
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [passwordConfirm, setPasswordConfirm] = useState("")
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setMsg(null);
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
 
-    const v = validate();
-    if (v) {
-      setMsg({ type: "error", text: v });
-      return;
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    setError(null)
+    setInfo(null)
+
+    // Basic validering
+    if (!name.trim() || !email.trim() || !password) {
+      setError("Udfyld venligst navn, e-mail og adgangskode.")
+      return
     }
 
-    setBusy(true);
+    if (password.length < 8) {
+      setError("Adgangskoden skal være mindst 8 tegn.")
+      return
+    }
+
+    if (password !== passwordConfirm) {
+      setError("Adgangskoderne er ikke ens. Prøv igen.")
+      return
+    }
+
+    const ageNumber = age ? Number(age) : null
+    if (age && (Number.isNaN(ageNumber) || ageNumber! < 18)) {
+      setError("Alder skal være et tal og mindst 18.")
+      return
+    }
+
+    setIsSubmitting(true)
+
     try {
-      // 1) Opret bruger
+      // 1) Opret bruger + profil
       const res = await fetch("/api/signup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
+          name: name.trim(),
+          age: ageNumber,
+          bio: bio.trim() || null,
+          sexualOrientation,
+          showOrientation,
           email: email.trim().toLowerCase(),
           password,
-          name: name.trim() || undefined,
-          // send kun age hvis udfyldt
-          age: age ? Number(age) : undefined,
-          bio: bio.trim() || undefined,
         }),
-      });
+      })
 
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        throw new Error(
-          data?.message ||
-            data?.error ||
-            "Kunne ikke oprette bruger. Prøv igen."
-        );
+      if (!res.ok) {
+        const data = await res.json().catch(() => null)
+        const message =
+          data?.error || "Der opstod en fejl under oprettelse af kontoen."
+        setError(message)
+        setIsSubmitting(false)
+        return
       }
 
-      // 2) Log ind
-      const login = await signIn("credentials", {
-        email,
-        password,
+      // 2) Auto-login med credentials
+      const signInResult = await signIn("credentials", {
         redirect: false,
-      });
-      if (login?.error) throw new Error("Konto oprettet, men login fejlede.");
+        email: email.trim().toLowerCase(),
+        password,
+      })
 
-      setMsg({ type: "ok", text: "Konto oprettet – logger ind…" });
+      if (signInResult?.error) {
+        // Konto er oprettet, men login fejlede
+        setInfo("Konto oprettet, men login fejlede. Log ind manuelt.")
+        setIsSubmitting(false)
+        return
+      }
 
-      // 3) Videre til admin eller forsiden
-      router.replace("/admin");
-    } catch (err: any) {
-      setMsg({ type: "error", text: err?.message || "Der opstod en fejl." });
-    } finally {
-      setBusy(false);
+      // 3) Redirect til Min profil
+      router.push("/min-profil")
+    } catch (err) {
+      console.error("SIGNUP ERROR", err)
+      setError("Uventet fejl. Prøv igen om lidt.")
+      setIsSubmitting(false)
     }
   }
 
   return (
-    <div className="max-w-xl mx-auto p-6">
-      <h1 className="text-2xl font-bold mb-4">Opret konto & profil</h1>
+    <main className="mx-auto max-w-xl px-4 py-10">
+      <h1 className="mb-6 text-3xl font-bold text-pink-700">Opret profil</h1>
 
-      {msg && (
-        <div
-          className={`mb-4 text-sm border p-2 rounded ${
-            msg.type === "error"
-              ? "text-red-700 border-red-200 bg-red-50"
-              : "text-green-700 border-green-200 bg-green-50"
-          }`}
-        >
-          {msg.text}
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+      >
+        {error && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {info && (
+          <div className="rounded-md border border-yellow-200 bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+            {info}
+          </div>
+        )}
+
+        {/* Navn */}
+        <div className="space-y-1">
+          <label
+            htmlFor="name"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Navn
+          </label>
+          <input
+            id="name"
+            type="text"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
         </div>
-      )}
 
-      <form onSubmit={onSubmit} className="space-y-3">
-        {/* Konto */}
-        <input
-          className="w-full border rounded p-2"
-          type="email"
-          placeholder="Email (påkrævet)"
-          autoComplete="username"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          disabled={busy}
-          required
-        />
-        <input
-          className="w-full border rounded p-2"
-          type="password"
-          placeholder="Adgangskode (min. 8 tegn)"
-          autoComplete="new-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={busy}
-          required
-        />
-        <input
-          className="w-full border rounded p-2"
-          type="password"
-          placeholder="Gentag adgangskode"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          disabled={busy}
-          required
-        />
+        {/* Alder */}
+        <div className="space-y-1">
+          <label
+            htmlFor="age"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Alder
+          </label>
+          <input
+            id="age"
+            type="number"
+            min={18}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={age}
+            onChange={(e) => setAge(e.target.value)}
+            placeholder="Fx 28"
+          />
+        </div>
 
-        <div className="pt-2"></div>
+        {/* Kort beskrivelse */}
+        <div className="space-y-1">
+          <label
+            htmlFor="bio"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Kort beskrivelse
+          </label>
+          <textarea
+            id="bio"
+            className="min-h-[100px] w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder="Skriv et par linjer om dig selv…"
+          />
+        </div>
 
-        {/* Profil – valgfri (kan stå tomt for admin) */}
-        <input
-          className="w-full border rounded p-2"
-          type="text"
-          placeholder="Navn (valgfri)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          disabled={busy}
-        />
-        <input
-          className="w-full border rounded p-2"
-          type="number"
-          placeholder="Alder (valgfri)"
-          value={age}
-          onChange={(e) => setAge(e.target.value)}
-          disabled={busy}
-          min={0}
-        />
-        <textarea
-          className="w-full border rounded p-2 min-h-[120px]"
-          placeholder="Kort om dig (valgfri)"
-          value={bio}
-          onChange={(e) => setBio(e.target.value)}
-          disabled={busy}
-        />
+        {/* Seksuel orientering */}
+        <div className="space-y-1">
+          <label
+            htmlFor="orientation"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Seksuel orientering
+          </label>
+          <select
+            id="orientation"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={sexualOrientation}
+            onChange={(e) =>
+              setSexualOrientation(e.target.value as SexualOrientation)
+            }
+          >
+            <option value="HETERO">Heteroseksuel</option>
+            <option value="BI">Biseksuel</option>
+            <option value="LESBIAN">Lesbisk</option>
+          </select>
 
-        <button
-          type="submit"
-          className="w-full px-4 py-2 bg-pink-600 text-white rounded disabled:opacity-50"
-          disabled={busy}
-        >
-          {busy ? "Opretter..." : "Gem profil"}
-        </button>
+          <label className="flex items-center gap-2 pt-1 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
+              checked={showOrientation}
+              onChange={(e) => setShowOrientation(e.target.checked)}
+            />
+            <span>Vis min orientering offentligt</span>
+          </label>
+        </div>
+
+        <hr className="border-gray-200" />
+
+        {/* E-mail */}
+        <div className="space-y-1">
+          <label
+            htmlFor="email"
+            className="block text-sm font-medium text-gray-700"
+          >
+            E-mail
+          </label>
+          <input
+            id="email"
+            type="email"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+
+        {/* Password */}
+        <div className="space-y-1">
+          <label
+            htmlFor="password"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Adgangskode
+          </label>
+          <input
+            id="password"
+            type="password"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          <p className="text-xs text-gray-500">
+            Minimum 8 tegn. Brug gerne både bogstaver og tal.
+          </p>
+        </div>
+
+        {/* Password gentagelse */}
+        <div className="space-y-1">
+          <label
+            htmlFor="passwordConfirm"
+            className="block text-sm font-medium text-gray-700"
+          >
+            Gentag adgangskode
+          </label>
+          <input
+            id="passwordConfirm"
+            type="password"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-pink-500 focus:outline-none focus:ring-1 focus:ring-pink-500"
+            value={passwordConfirm}
+            onChange={(e) => setPasswordConfirm(e.target.value)}
+            required
+          />
+        </div>
+
+        {/* Submit-knap */}
+        <div>
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="flex w-full items-center justify-center rounded-full bg-pink-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-pink-700 disabled:cursor-not-allowed disabled:bg-pink-300"
+          >
+            {isSubmitting ? "Opretter profil…" : "Opret profil"}
+          </button>
+        </div>
       </form>
-
-      <p className="text-sm text-gray-500 mt-3">
-        Har du allerede en bruger?{" "}
-        <a className="underline" href="/login">
-          Log ind
-        </a>
-        .
-      </p>
-    </div>
-  );
+    </main>
+  )
 }

@@ -13,6 +13,7 @@ export function SiteHeader() {
     { href: "/", label: "Forside" },
     { href: "/p", label: "Se profiler" },
     { href: "/tilmeld", label: "Opret profil" },
+    { href: "/min-profil", label: "Min profil" }, // <-- NYT LINK
     { href: "/om", label: "Om" },
     { href: "/kontakt", label: "Kontakt" },
   ]

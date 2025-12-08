@@ -1,0 +1,67 @@
+// app/api/interest-request/route.ts
+import { NextResponse } from "next/server"
+import prisma from "@/lib/prisma"      // ? default import
+import { put } from "@vercel/blob"     // til billede-upload
+
+export async function POST(req: Request) {
+  try {
+    const formData = await req.formData()
+
+    const profileId = formData.get("profileId")?.toString() ?? ""
+    const guestName = formData.get("guestName")?.toString() ?? ""
+    const contactInfo = formData.get("contactInfo")?.toString() ?? ""
+    const message = formData.get("message")?.toString() ?? ""
+    const file = formData.get("image") as File | null
+
+    if (!profileId || !contactInfo) {
+      return NextResponse.json(
+        { ok: false, error: "profileId og kontaktinfo skal udfyldes" },
+        { status: 400 }
+      )
+    }
+
+    let imageUrl: string | null = null
+
+    // ? Upload billede til Vercel Blob (valgfrit)
+    if (file && typeof file === "object" && file.size > 0) {
+      const ext = file.name.split(".").pop() || "jpg"
+
+      const blob = await put(
+        `guest-${profileId}-${Date.now()}.${ext}`,
+        file,
+        {
+          access: "public",
+          contentType: file.type,
+        }
+      )
+
+      imageUrl = blob.url
+    }
+
+    // ? Gem interesse i databasen
+    const interest = await prisma.interest.create({
+      data: {
+        profileId,
+        guestName: guestName || null,
+        guestContact: contactInfo,   // felt-navne i din Prisma-model
+        message: message || null,
+        guestImageUrl: imageUrl,     // eller imageUrl, afhængigt af din model
+        status: "PENDING",
+      },
+    })
+
+    return NextResponse.json({ ok: true, interest })
+  } catch (error: any) {
+    console.error("Fejl i POST /api/interest-request:", error)
+
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          error?.message ??
+          "Serverfejl ved oprettelse af interesse",
+      },
+      { status: 500 }
+    )
+  }
+}
