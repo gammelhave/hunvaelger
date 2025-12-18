@@ -1,66 +1,55 @@
-// app/api/contact/route.ts
-import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { NextRequest, NextResponse } from "next/server"
+import { PrismaClient, ProfileStatus } from "@prisma/client"
+import { cookies } from "next/headers"
+import { getToken } from "next-auth/jwt"
 
-export async function POST(req: Request) {
+const prisma = new PrismaClient()
+
+const COOKIE_NAME = "hv_allowed_profiles"
+
+function readAllowed(cookieValue: string | undefined): string[] {
+  if (!cookieValue) return []
   try {
-    const body = await req.json().catch(() => null);
-
-    if (!body) {
-      return NextResponse.json(
-        { ok: false, message: "Ugyldigt request-body" },
-        { status: 400 }
-      );
-    }
-
-    const { profileId, senderName, senderEmail, message } = body;
-
-    if (!profileId || typeof profileId !== "string") {
-      return NextResponse.json(
-        { ok: false, message: "Manglende profil-id" },
-        { status: 400 }
-      );
-    }
-
-    if (!message || typeof message !== "string" || message.trim().length < 5) {
-      return NextResponse.json(
-        { ok: false, message: "Skriv en lidt længere besked" },
-        { status: 400 }
-      );
-    }
-
-    // Tjek at profilen findes
-    const profile = await prisma.profile.findUnique({
-      where: { id: profileId },
-      select: { id: true },
-    });
-
-    if (!profile) {
-      return NextResponse.json(
-        { ok: false, message: "Profil ikke fundet" },
-        { status: 404 }
-      );
-    }
-
-    await prisma.message.create({
-      data: {
-        profileId: profile.id,
-        senderName: senderName ? String(senderName).trim() : null,
-        senderEmail: senderEmail ? String(senderEmail).trim() : null,
-        text: String(message).trim(),
-      },
-    });
-
-    return NextResponse.json({ ok: true }, { status: 201 });
-  } catch (err: any) {
-    console.error("KONTAKT FEJL:", err);
-    return NextResponse.json(
-      {
-        ok: false,
-        message: "Der skete en fejl på serveren",
-        detail: err?.message ?? String(err),
-      },
-      { status: 500 }
-    );
+    const arr = JSON.parse(cookieValue)
+    return Array.isArray(arr) ? arr : []
+  } catch {
+    return []
   }
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json()
+  const { profileId, senderName, senderEmail, message } = body
+
+  if (!profileId || !senderName || !senderEmail || !message) {
+    return NextResponse.json({ error: "Missing fields" }, { status: 400 })
+  }
+
+  // QR-adgang: må kun skrive til profiler der er scannet
+  const allowed = readAllowed(cookies().get(COOKIE_NAME)?.value)
+  if (!allowed.includes(profileId)) {
+    return NextResponse.json({ error: "No access" }, { status: 403 })
+  }
+
+  const profile = await prisma.profile.findUnique({
+    where: { id: profileId },
+  })
+
+  if (!profile || profile.status !== ProfileStatus.READY) {
+    return NextResponse.json({ error: "Profile unavailable" }, { status: 404 })
+  }
+
+  const auth = await getToken({ req, secret: process.env.NEXTAUTH_SECRET })
+
+  const contact = await prisma.contactRequest.create({
+    data: {
+      profileId,
+      senderName,
+      senderEmail,
+      message,
+      senderUserId: auth?.sub ?? null,
+    },
+  })
+
+  return NextResponse.json({ ok: true, id: contact.id })
 }

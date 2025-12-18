@@ -1,12 +1,11 @@
 // app/layout.js
 import "./globals.css"
-import { SiteHeader } from "@/components/SiteHeader"
-import { SiteFooter } from "@/components/SiteFooter"
+import { SiteHeader } from "@/app/components/SiteHeader"
+import { SiteFooter } from "@/app/components/SiteFooter"
 
 export const metadata = {
   title: "HunVælger",
-  description:
-    "Danmarks nye platform hvor kvinder vælger — og mænd viser sig fra deres bedste side.",
+  description: "Danmarks nye platform hvor kvinder vælger — og mænd viser sig fra deres bedste side.",
   icons: { icon: "/favicon.ico" },
 }
 

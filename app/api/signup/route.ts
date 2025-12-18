@@ -7,31 +7,50 @@ const prisma = new PrismaClient()
 
 export async function POST(req: Request) {
   try {
+    const body = await req.json()
+
     const {
-      email,
-      password,
       name,
       age,
       bio,
-      sexualOrientation,
-      showOrientation,
-    } = await req.json()
+      // orientationLabel, // bruges ikke endnu
+      email,
+      password,
+    } = body
+
+    if (!email || !password) {
+      return NextResponse.json(
+        { ok: false, error: "E-mail og adgangskode er påkrævet." },
+        { status: 400 }
+      )
+    }
+
+    // Tjek om brugeren allerede findes
+    const existing = await prisma.user.findUnique({
+      where: { email },
+    })
+
+    if (existing) {
+      return NextResponse.json(
+        { ok: false, error: "Der findes allerede en bruger med den e-mail." },
+        { status: 409 }
+      )
+    }
 
     const hashedPassword = await bcrypt.hash(password, 10)
 
-    // Opret USER + PROFILE
+    // ✅ Opret USER + PROFILE (VIGTIGT: name sættes begge steder)
     const user = await prisma.user.create({
       data: {
         email,
         password: hashedPassword,
         role: "USER",
+        name: name || null, // ✅ NØGLEN TIL AT STOPPE REDIRECT-LOOP
         profile: {
           create: {
             name,
             age,
             bio,
-            sexualOrientation,
-            showOrientation,
           },
         },
       },
@@ -40,11 +59,21 @@ export async function POST(req: Request) {
       },
     })
 
-    return NextResponse.json({ ok: true, user }, { status: 201 })
+    return NextResponse.json(
+      {
+        ok: true,
+        user,
+        profile: user.profile,
+      },
+      { status: 201 }
+    )
   } catch (err) {
     console.error("SIGNUP ERROR", err)
     return NextResponse.json(
-      { error: "Kunne ikke oprette bruger" },
+      {
+        ok: false,
+        error: "Der skete en fejl under oprettelse af profil.",
+      },
       { status: 500 }
     )
   }

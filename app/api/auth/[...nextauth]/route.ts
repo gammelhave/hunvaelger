@@ -1,76 +1,64 @@
-// app/api/auth/[...nextauth]/route.ts
-import NextAuth from "next-auth";
-import Credentials from "next-auth/providers/credentials";
-import bcrypt from "bcryptjs";
-import db from "@/app/lib/db";
+import NextAuth from "next-auth"
+import Credentials from "next-auth/providers/credentials"
+import { PrismaAdapter } from "@next-auth/prisma-adapter"
+import { PrismaClient } from "@prisma/client"
+import bcrypt from "bcryptjs"
 
-const authHandler = NextAuth({
+const prisma = new PrismaClient()
+
+export const authOptions = {
+  adapter: PrismaAdapter(prisma),
   session: {
     strategy: "jwt",
   },
   providers: [
     Credentials({
-      name: "Email og kodeord",
+      name: "Credentials",
       credentials: {
-        email: { label: "Email", type: "text" },
-        password: { label: "Kodeord", type: "password" },
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          return null;
-        }
+        if (!credentials?.email || !credentials.password) return null
 
-        const user = await db.user.findUnique({
+        const user = await prisma.user.findUnique({
           where: { email: credentials.email },
-        });
+        })
 
-        if (!user) {
-          return null;
-        }
+        if (!user) return null
 
-        const isValid = await bcrypt.compare(
+        const valid = await bcrypt.compare(
           credentials.password,
           user.password
-        );
+        )
 
-        if (!isValid) {
-          return null;
-        }
+        if (!valid) return null
 
-        // 👇 Nu tillader vi både USER og ADMIN at logge ind.
-        // Admin-adgang styres andre steder (f.eks. i admin-layout).
         return {
           id: user.id,
           email: user.email,
-          name: user.name ?? user.email,
           role: user.role,
-        };
+        }
       },
     }),
   ],
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
-        // Gem role på JWT-token
-        token.role = (user as any).role;
+        token.role = (user as any).role
+        token.sub = user.id
       }
-      return token;
+      return token
     },
     async session({ session, token }) {
-      if (token?.sub) {
-        // Gem userId på session
-        (session as any).userId = token.sub;
+      if (session.user) {
+        session.user.id = token.sub as string
+        session.user.role = token.role as "ADMIN" | "USER"
       }
-      if (token?.role) {
-        (session.user as any).role = token.role;
-      }
-      return session;
+      return session
     },
   },
-  pages: {
-    // Hvis du har en separat login-side til almindelige brugere, kan du sætte den her:
-    // signIn: "/login",
-  },
-});
+}
 
-export { authHandler as GET, authHandler as POST };
+const handler = NextAuth(authOptions)
+export { handler as GET, handler as POST }

@@ -1,26 +1,26 @@
-// lib/auth.ts
-import type { NextAuthOptions } from "next-auth"
-import NextAuth from "next-auth"
+import { PrismaAdapter } from "@next-auth/prisma-adapter"
 import CredentialsProvider from "next-auth/providers/credentials"
+import type { NextAuthOptions } from "next-auth"
 import bcrypt from "bcryptjs"
 import prisma from "@/lib/prisma"
 
-// Hvis du vil bruge denne direkte i route handler (valgfrit):
-export const { handlers, auth } = NextAuth
-
-// NextAuth konfiguration
 export const authOptions: NextAuthOptions = {
-  secret: process.env.NEXTAUTH_SECRET,
+  adapter: PrismaAdapter(prisma),
+
+  session: {
+    strategy: "jwt",
+  },
 
   providers: [
     CredentialsProvider({
-      name: "Email og kodeord",
+      name: "Credentials",
       credentials: {
         email: { label: "Email", type: "email" },
-        password: { label: "Adgangskode", type: "password" },
+        password: { label: "Password", type: "password" },
       },
+
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
+        if (!credentials?.email || !credentials.password) {
           return null
         }
 
@@ -28,54 +28,44 @@ export const authOptions: NextAuthOptions = {
           where: { email: credentials.email },
         })
 
-        if (!user || !user.password) {
-          return null
-        }
+        if (!user) return null
 
-        const isValid = await bcrypt.compare(
+        const valid = await bcrypt.compare(
           credentials.password,
           user.password
         )
 
-        if (!isValid) {
-          return null
-        }
+        if (!valid) return null
 
-        // Det objekt der returneres her bliver lagt ind i JWT token
         return {
           id: user.id,
           email: user.email,
           name: user.name,
-          role: user.role, // USER / ADMIN fra din schema.prisma
+          role: user.role,
         }
       },
     }),
   ],
 
-  session: {
-    strategy: "jwt",
-  },
-
-  pages: {
-    signIn: "/admin/login", // din admin-login-side
-  },
-
   callbacks: {
     async jwt({ token, user }) {
-      // Første gang (login) ligger user her – bagefter kun token
       if (user) {
         token.role = (user as any).role
+        token.id = (user as any).id
       }
       return token
     },
 
     async session({ session, token }) {
       if (session.user) {
-        // id ligger i token.sub
-        ;(session.user as any).id = token.sub
         ;(session.user as any).role = token.role
+        ;(session.user as any).id = token.id
       }
       return session
     },
+  },
+
+  pages: {
+    signIn: "/login",
   },
 }

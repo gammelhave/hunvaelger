@@ -1,44 +1,28 @@
 // app/api/images/reorder/route.ts
 import { NextResponse } from "next/server";
-import db from "@/app/lib/db";
-import { auth } from "@/lib/auth";
+import prisma from "@/lib/prisma";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 
 export async function POST(req: Request) {
-  try {
-    const session = await auth();
+  const session = await getServerSession(authOptions);
 
-    if (!session || session.user.role !== "ADMIN") {
-      return NextResponse.json(
-        { ok: false, error: "Ikke autoriseret" },
-        { status: 401 }
-      );
-    }
-
-    const { orderedIds } = await req.json();
-
-    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
-      return NextResponse.json(
-        { ok: false, error: "Mangler orderedIds" },
-        { status: 400 }
-      );
-    }
-
-    // Opdater sortOrder baseret på rækkefølgen
-    await Promise.all(
-      orderedIds.map((id: string, index: number) =>
-        db.image.update({
-          where: { id },
-          data: { sortOrder: index },
-        })
-      )
-    );
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    console.error("Fejl i /api/images/reorder:", err);
-    return NextResponse.json(
-      { ok: false, error: "Serverfejl" },
-      { status: 500 }
-    );
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const { items } = await req.json();
+
+  if (!Array.isArray(items)) {
+    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+  }
+
+  for (const item of items) {
+    await prisma.image.update({
+      where: { id: item.id },
+      data: { sortOrder: item.sortOrder }
+    });
+  }
+
+  return NextResponse.json({ ok: true });
 }

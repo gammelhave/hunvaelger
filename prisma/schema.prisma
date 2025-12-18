@@ -1,8 +1,6 @@
-// schema.prisma
-
-// ---------------
+// --------------------------------------------------
 // Generator & datasource
-// ---------------
+// --------------------------------------------------
 
 generator client {
   provider = "prisma-client-js"
@@ -13,35 +11,39 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ---------------
+// --------------------------------------------------
 // Enums
-// ---------------
+// --------------------------------------------------
 
 enum Role {
   USER
   ADMIN
 }
 
-// 👇 NY: seksuel orientering
 enum SexualOrientation {
-  HETERO    // Heteroseksuel
-  BI        // Bisexuel
-  LESBIAN   // Lesbisk
+  HETERO
+  BI
+  LESBIAN
 }
 
-// ---------------
-// Brugere & sessions (til admin-login + profiler)
-// ---------------
+enum ProfileStatus {
+  DRAFT
+  READY
+  HIDDEN
+}
+
+// --------------------------------------------------
+// Brugere & sessions
+// --------------------------------------------------
 
 model User {
-  id       String  @id @default(cuid())
-  email    String  @unique
-  password String // hashed password (bcrypt)
+  id       String @id @default(cuid())
+  email    String @unique
+  password String
   name     String?
-  role     Role    @default(USER)
+  role     Role   @default(USER)
 
   profile  Profile?
-
   sessions Session[]
 
   createdAt DateTime @default(now())
@@ -49,43 +51,55 @@ model User {
 }
 
 model Session {
-  id     String @id @default(cuid())
-  token  String @unique
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
-  expiresAt DateTime
 
   @@index([userId])
 }
 
-// ---------------
-// Profiler, interesser, billeder
-// ---------------
+// --------------------------------------------------
+// Profiler
+// --------------------------------------------------
 
 model Profile {
-  id   String  @id @default(cuid())
+  id   String @id @default(cuid())
+
   name String
   age  Int
   bio  String?
   city String?
 
-  isActive Boolean @default(true)
+  status ProfileStatus @default(DRAFT)
 
-  // NYE FELTER: seksuel orientering
   sexualOrientation SexualOrientation?
-  showOrientation   Boolean           @default(true)
+  showOrientation   Boolean @default(true)
 
+  // Ejer (profil kan eksistere uden login)
   userId String? @unique
   user   User?   @relation(fields: [userId], references: [id])
 
   images    Image[]
   interests ProfileInterest[]
 
+  // QR
+  qrToken ProfileQrToken?
+  qrScans QrScanEvent[]   // ✅ FIX: modsat relation
+
+  contacts ContactRequest[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+// --------------------------------------------------
+// Interesser (KUN profil-info – ingen relationer)
+// --------------------------------------------------
 
 model Interest {
   id   String @id @default(cuid())
@@ -108,17 +122,77 @@ model ProfileInterest {
   @@index([interestId])
 }
 
+// --------------------------------------------------
+// Billeder
+// --------------------------------------------------
+
 model Image {
   id  String @id @default(cuid())
   url String
 
-  // Valgfri kobling til en profil
   profileId String?
-  profile   Profile? @relation(fields: [profileId], references: [id])
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
   sortOrder Int @default(0)
 
   createdAt DateTime @default(now())
 
   @@index([profileId])
+}
+
+// --------------------------------------------------
+// QR – token & scan-events
+// --------------------------------------------------
+
+model ProfileQrToken {
+  id        String  @id @default(cuid())
+  profileId String  @unique
+  token     String  @unique
+  isActive  Boolean @default(true)
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model QrScanEvent {
+  id        String   @id @default(cuid())
+  profileId String
+  token     String
+
+  scannedAt DateTime @default(now())
+
+  scannerUserId String?
+  userAgent     String?
+  ip            String?
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@index([scannedAt])
+}
+
+// --------------------------------------------------
+// Contact / henvendelser (KERNEN)
+// --------------------------------------------------
+
+model ContactRequest {
+  id        String @id @default(cuid())
+
+  profileId String
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  senderName  String
+  senderEmail String
+  message     String
+
+  scannedViaToken String?
+  senderUserId    String?
+
+  createdAt DateTime @default(now())
+  readAt    DateTime?
+
+  @@index([profileId])
+  @@index([createdAt])
 }
