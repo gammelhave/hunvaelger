@@ -2,65 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
-/* -------------------------------
-   Global styling for HunVælger
---------------------------------*/
+/* --------------------------------------------------
+   Base tweaks
+-------------------------------------------------- */
 
 html,
 body {
-  @apply min-h-screen bg-gradient-to-b from-white to-pink-50 text-gray-800;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  height: 100%;
 }
 
-/* Links */
-a {
-  @apply text-pink-600 hover:text-pink-500 transition-colors;
+body {
+  @apply bg-white text-black;
 }
 
-/* Headings */
-h1, h2, h3, h4, h5, h6 {
-  @apply font-semibold text-gray-900;
-}
+/* --------------------------------------------------
+   Existing animation (used elsewhere)
+-------------------------------------------------- */
 
-/* Containers */
-.container {
-  @apply max-w-5xl mx-auto px-4;
-}
-
-/* Buttons */
-button {
-  @apply focus:outline-none focus:ring-2 focus:ring-pink-300;
-}
-
-/* Forms */
-input, textarea, select {
-  @apply border-gray-300 focus:border-pink-400 focus:ring-pink-200;
-}
-
-/* Animation: mobile menu */
 @keyframes slideDown {
   from {
     opacity: 0;
-    transform: translateY(-0.5rem);
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-.animate-slideDown {
-  animation: slideDown 0.2s ease-out;
+
+.animate-slide-down {
+  animation: slideDown 0.25s ease-out;
 }
 
-/* Scrollbar styling (optional, for clean look) */
-::-webkit-scrollbar {
-  width: 8px;
+/* --------------------------------------------------
+   NEW: Fade-in animation (toasts / admin UX)
+-------------------------------------------------- */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
-::-webkit-scrollbar-thumb {
-  background-color: rgba(236, 72, 153, 0.4); /* pink-500 transparent */
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(236, 72, 153, 0.6);
+
+.animate-fade-in {
+  animation: fade-in 0.25s ease-out;
 }
